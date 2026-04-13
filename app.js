@@ -39,9 +39,14 @@ const state = {
   motion: null,
   animationFrameId: 0,
   resizeObserver: null,
-  context: dom.boardCanvas.getContext("2d"),
+  context: dom.boardCanvas.getContext("2d", { alpha: true, desynchronized: true }),
+  backgroundCanvas: document.createElement("canvas"),
+  backgroundContext: null,
   canvasMetrics: null,
+  hudSignature: "",
 };
+
+state.backgroundContext = state.backgroundCanvas.getContext("2d", { alpha: true, desynchronized: true });
 
 function keyOf(cell) {
   return `${cell.x},${cell.y}`;
@@ -479,13 +484,18 @@ function resizeCanvas() {
     return false;
   }
 
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   const pixelWidth = Math.round(rect.width * dpr);
   const pixelHeight = Math.round(rect.height * dpr);
 
   if (dom.boardCanvas.width !== pixelWidth || dom.boardCanvas.height !== pixelHeight) {
     dom.boardCanvas.width = pixelWidth;
     dom.boardCanvas.height = pixelHeight;
+  }
+
+  if (state.backgroundCanvas.width !== pixelWidth || state.backgroundCanvas.height !== pixelHeight) {
+    state.backgroundCanvas.width = pixelWidth;
+    state.backgroundCanvas.height = pixelHeight;
   }
 
   const unit = Math.min(rect.width / state.width, rect.height / state.height);
@@ -514,6 +524,10 @@ function pointFromCell(cell, metrics) {
   };
 }
 
+function configureScaledContext(ctx, metrics) {
+  ctx.setTransform(metrics.dpr, 0, 0, metrics.dpr, 0, 0);
+}
+
 function traceRoundedRect(ctx, x, y, width, height, radius) {
   const limited = Math.min(radius, width / 2, height / 2);
   ctx.beginPath();
@@ -538,37 +552,8 @@ function tracePolyline(ctx, points) {
   }
 }
 
-function traceSmoothPath(ctx, points) {
-  if (points.length === 0) {
-    return;
-  }
-
-  ctx.beginPath();
-  ctx.moveTo(points[0].x, points[0].y);
-
-  if (points.length === 1) {
-    return;
-  }
-
-  if (points.length === 2) {
-    ctx.lineTo(points[1].x, points[1].y);
-    return;
-  }
-
-  for (let index = 1; index < points.length - 1; index += 1) {
-    const midpoint = {
-      x: (points[index].x + points[index + 1].x) / 2,
-      y: (points[index].y + points[index + 1].y) / 2,
-    };
-    ctx.quadraticCurveTo(points[index].x, points[index].y, midpoint.x, midpoint.y);
-  }
-
-  const last = points[points.length - 1];
-  ctx.lineTo(last.x, last.y);
-}
-
 function drawBoard(now) {
-  if (!resizeCanvas()) {
+  if (!state.canvasMetrics) {
     return;
   }
 
@@ -583,23 +568,10 @@ function drawBoard(now) {
     !sameCell(activeApple, CORNER) &&
     !state.snake.some((cell) => sameCell(cell, CORNER));
 
-  ctx.setTransform(metrics.dpr, 0, 0, metrics.dpr, 0, 0);
-  ctx.clearRect(0, 0, metrics.width, metrics.height);
-
-  for (let y = 0; y < state.height; y += 1) {
-    for (let x = 0; x < state.width; x += 1) {
-      const cellX = metrics.offsetX + x * metrics.unit + metrics.cellInset;
-      const cellY = metrics.offsetY + y * metrics.unit + metrics.cellInset;
-      const cellSize = metrics.unit - metrics.cellInset * 2;
-
-      ctx.fillStyle = (x + y) % 2 === 0 ? "rgba(255, 255, 255, 0.65)" : "rgba(214, 225, 232, 0.56)";
-      ctx.strokeStyle = "rgba(24, 33, 44, 0.1)";
-      ctx.lineWidth = Math.max(1.5, metrics.unit * 0.02);
-      traceRoundedRect(ctx, cellX, cellY, cellSize, cellSize, metrics.unit * 0.18);
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, dom.boardCanvas.width, dom.boardCanvas.height);
+  ctx.drawImage(state.backgroundCanvas, 0, 0);
+  configureScaledContext(ctx, metrics);
 
   if (reservedCorner) {
     const reserveX = metrics.offsetX + metrics.cellInset;
@@ -617,26 +589,17 @@ function drawBoard(now) {
     ctx.fillText("reserve", metrics.offsetX + metrics.unit / 2, metrics.offsetY + metrics.unit / 2 + metrics.unit * 0.03);
   }
 
-  const tourPoints = [...state.traversal.order, state.traversal.order[0]].map((cell) => pointFromCell(cell, metrics));
-  tracePolyline(ctx, tourPoints);
-  ctx.strokeStyle = "rgba(120, 146, 168, 0.92)";
-  ctx.lineWidth = metrics.unit * 0.14;
-  ctx.lineJoin = "round";
-  ctx.lineCap = "round";
-  ctx.stroke();
-
   if (visualRoute.length > 1) {
     const routePoints = visualRoute.map((cell) => pointFromCell(cell, metrics));
     ctx.save();
-    traceSmoothPath(ctx, routePoints);
+    tracePolyline(ctx, routePoints);
     ctx.strokeStyle = "rgba(225, 163, 60, 0.98)";
     ctx.lineWidth = metrics.unit * 0.22;
     ctx.lineCap = "round";
-    ctx.lineJoin = "round";
+    ctx.lineJoin = "miter";
+    ctx.miterLimit = 2;
     ctx.setLineDash([metrics.unit * 0.24, metrics.unit * 0.18]);
     ctx.lineDashOffset = -(now / 12);
-    ctx.shadowColor = "rgba(225, 163, 60, 0.22)";
-    ctx.shadowBlur = metrics.unit * 0.18;
     ctx.stroke();
     ctx.restore();
   }
@@ -645,22 +608,22 @@ function drawBoard(now) {
 
   if (snakePoints.length > 1) {
     ctx.save();
-    traceSmoothPath(ctx, snakePoints);
+    tracePolyline(ctx, snakePoints);
     ctx.strokeStyle = "rgba(29, 140, 105, 0.14)";
     ctx.lineWidth = metrics.unit * 0.54;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
+    ctx.lineCap = "butt";
+    ctx.lineJoin = "miter";
+    ctx.miterLimit = 2;
     ctx.stroke();
     ctx.restore();
 
     ctx.save();
-    traceSmoothPath(ctx, snakePoints);
+    tracePolyline(ctx, snakePoints);
     ctx.strokeStyle = "rgba(29, 140, 105, 0.94)";
     ctx.lineWidth = metrics.unit * 0.42;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.shadowColor = "rgba(29, 140, 105, 0.18)";
-    ctx.shadowBlur = metrics.unit * 0.18;
+    ctx.lineCap = "butt";
+    ctx.lineJoin = "miter";
+    ctx.miterLimit = 2;
     ctx.stroke();
     ctx.restore();
   }
@@ -700,20 +663,52 @@ function drawBoard(now) {
   ctx.arc(head.x, head.y, metrics.unit * 0.31, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.save();
   ctx.fillStyle = "#1d8c69";
-  ctx.shadowColor = "rgba(29, 140, 105, 0.22)";
-  ctx.shadowBlur = metrics.unit * 0.16;
   ctx.beginPath();
   ctx.arc(head.x, head.y, metrics.unit * 0.26, 0, Math.PI * 2);
   ctx.fill();
-  ctx.restore();
 
   ctx.fillStyle = "rgba(249, 246, 239, 0.92)";
   ctx.beginPath();
   ctx.arc(head.x + direction.x * eyeLead + perpendicular.x * eyeSpread, head.y + direction.y * eyeLead + perpendicular.y * eyeSpread, metrics.unit * 0.038, 0, Math.PI * 2);
   ctx.arc(head.x + direction.x * eyeLead - perpendicular.x * eyeSpread, head.y + direction.y * eyeLead - perpendicular.y * eyeSpread, metrics.unit * 0.038, 0, Math.PI * 2);
   ctx.fill();
+}
+
+function renderStaticBoard() {
+  if (!state.canvasMetrics) {
+    return;
+  }
+
+  const ctx = state.backgroundContext;
+  const metrics = state.canvasMetrics;
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, state.backgroundCanvas.width, state.backgroundCanvas.height);
+  configureScaledContext(ctx, metrics);
+
+  for (let y = 0; y < state.height; y += 1) {
+    for (let x = 0; x < state.width; x += 1) {
+      const cellX = metrics.offsetX + x * metrics.unit + metrics.cellInset;
+      const cellY = metrics.offsetY + y * metrics.unit + metrics.cellInset;
+      const cellSize = metrics.unit - metrics.cellInset * 2;
+
+      ctx.fillStyle = (x + y) % 2 === 0 ? "rgba(255, 255, 255, 0.65)" : "rgba(214, 225, 232, 0.56)";
+      ctx.strokeStyle = "rgba(24, 33, 44, 0.1)";
+      ctx.lineWidth = Math.max(1.5, metrics.unit * 0.02);
+      traceRoundedRect(ctx, cellX, cellY, cellSize, cellSize, metrics.unit * 0.18);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  const tourPoints = [...state.traversal.order, state.traversal.order[0]].map((cell) => pointFromCell(cell, metrics));
+  tracePolyline(ctx, tourPoints);
+  ctx.strokeStyle = "rgba(120, 146, 168, 0.92)";
+  ctx.lineWidth = metrics.unit * 0.14;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.stroke();
 }
 
 function buildStatusLabel() {
@@ -780,14 +775,32 @@ function updateControls() {
     state.snake.some((cell) => sameCell(cell, CORNER));
 }
 
-function render(now = performance.now()) {
-  const activeApple = getActiveApple();
-  const displayRoute = getDisplayRoute();
+function renderHud(activeApple, displayRoute) {
   const routeSteps = displayRoute.length > 0 ? displayRoute.length - 1 : 0;
   const appleLabel = activeApple ? toHuman(activeApple) : "none";
+  const boardCaption = `Apple ${appleLabel}. Planned route: ${routeSteps} step${routeSteps === 1 ? "" : "s"} under ${state.width * state.height}.`;
+  const signature = [
+    state.width,
+    state.height,
+    appleLabel,
+    routeSteps,
+    state.status,
+    state.running ? "run" : "pause",
+    state.snake.length,
+    state.applesEaten,
+    state.stepsTaken,
+    state.traversal.kind,
+    Boolean(state.motion),
+  ].join("|");
+
+  if (signature === state.hudSignature) {
+    return;
+  }
+
+  state.hudSignature = signature;
 
   dom.boardTitle.textContent = `${state.width} x ${state.height} tour`;
-  dom.boardCaption.textContent = `Apple ${appleLabel}. Planned route: ${routeSteps} step${routeSteps === 1 ? "" : "s"} under ${state.width * state.height}.`;
+  dom.boardCaption.textContent = boardCaption;
   dom.statusValue.textContent = buildStatusLabel();
   dom.strategyValue.textContent = buildStrategyLabel();
   dom.lengthValue.textContent = String(state.snake.length);
@@ -797,8 +810,13 @@ function render(now = performance.now()) {
   dom.strategyCopy.textContent = buildStrategyCopy();
   dom.cornerCopy.textContent = buildCornerCopy(activeApple);
   dom.routePreview.textContent = buildRoutePreview(displayRoute);
-
   updateControls();
+}
+
+function render(now = performance.now()) {
+  const activeApple = getActiveApple();
+  const displayRoute = getDisplayRoute();
+  renderHud(activeApple, displayRoute);
   drawBoard(now);
 }
 
@@ -838,10 +856,12 @@ function rebuildGame() {
   state.status = state.apple ? "running" : "cleared";
   state.running = state.status === "running";
   state.motion = null;
+  state.hudSignature = "";
 
   syncInputs();
   setBoardAspect();
   resizeCanvas();
+  renderStaticBoard();
   render();
 
   if (state.running) {
@@ -865,6 +885,7 @@ function rerollApple(preferCorner = false) {
 
 function handleBoardResize() {
   if (resizeCanvas()) {
+    renderStaticBoard();
     render();
   }
 }
