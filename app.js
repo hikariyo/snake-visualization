@@ -395,6 +395,19 @@ function ensureAnimationLoop() {
   }
 }
 
+function shouldRunAnimationLoop() {
+  return (state.running && state.status === "running") || Boolean(state.motion && state.motion.frozenProgress === null);
+}
+
+function syncAnimationLoop() {
+  if (shouldRunAnimationLoop()) {
+    ensureAnimationLoop();
+    return;
+  }
+
+  stopAnimationLoop();
+}
+
 function freezeMotion(now) {
   if (!state.motion || state.motion.frozenProgress !== null) {
     return;
@@ -475,7 +488,7 @@ function setRunning(running) {
     state.running = true;
     updateControls();
     render(now);
-    ensureAnimationLoop();
+    syncAnimationLoop();
     return;
   }
 
@@ -487,7 +500,7 @@ function setRunning(running) {
 
   updateControls();
   render(now);
-  ensureAnimationLoop();
+  syncAnimationLoop();
 }
 
 function syncInputs() {
@@ -623,8 +636,6 @@ function drawBoard(now) {
     ctx.lineCap = "round";
     ctx.lineJoin = "miter";
     ctx.miterLimit = 2;
-    ctx.setLineDash([metrics.unit * 0.24, metrics.unit * 0.18]);
-    ctx.lineDashOffset = -(now / 12);
     ctx.stroke();
     ctx.restore();
   }
@@ -636,9 +647,8 @@ function drawBoard(now) {
     tracePolyline(ctx, snakePoints);
     ctx.strokeStyle = "rgba(29, 140, 105, 0.14)";
     ctx.lineWidth = metrics.unit * 0.54;
-    ctx.lineCap = "butt";
-    ctx.lineJoin = "miter";
-    ctx.miterLimit = 2;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
     ctx.stroke();
     ctx.restore();
 
@@ -646,9 +656,8 @@ function drawBoard(now) {
     tracePolyline(ctx, snakePoints);
     ctx.strokeStyle = "rgba(29, 140, 105, 0.94)";
     ctx.lineWidth = metrics.unit * 0.42;
-    ctx.lineCap = "butt";
-    ctx.lineJoin = "miter";
-    ctx.miterLimit = 2;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
     ctx.stroke();
     ctx.restore();
   }
@@ -862,7 +871,7 @@ function animationFrame(now) {
 
   render(now);
 
-  if (state.status === "running" || (state.motion && state.motion.frozenProgress === null)) {
+  if (shouldRunAnimationLoop()) {
     ensureAnimationLoop();
   }
 }
@@ -889,9 +898,7 @@ function rebuildGame() {
   renderStaticBoard();
   render();
 
-  if (state.running) {
-    ensureAnimationLoop();
-  }
+  syncAnimationLoop();
 }
 
 function rerollApple(preferCorner = false) {
@@ -935,7 +942,7 @@ dom.stepButton.addEventListener("click", () => {
 
   startMotion(performance.now());
   render();
-  ensureAnimationLoop();
+  syncAnimationLoop();
 });
 
 dom.rerollAppleButton.addEventListener("click", () => {
@@ -961,10 +968,7 @@ dom.speedInput.addEventListener("input", () => {
 
   dom.speedOutput.value = `${state.speed.toFixed(1)}x`;
   render(now);
-
-  if (state.running) {
-    ensureAnimationLoop();
-  }
+  syncAnimationLoop();
 });
 
 window.addEventListener("keydown", (event) => {
