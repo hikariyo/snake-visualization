@@ -22,4 +22,4 @@ This project is a small static web app for visualizing snake movement on a confi
 - `Force apple at (1,1)`: place the apple at the top-left cell when available
 - `Space`: keyboard shortcut for pause/resume when focus is not inside a form control
 
-The default board is `9 x 5`.
+The default board is `11 x 5`.
