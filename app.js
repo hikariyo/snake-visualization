@@ -25,6 +25,10 @@ const dom = {
   strategyCopy: document.querySelector("#strategy-copy"),
   cornerCopy: document.querySelector("#corner-copy"),
   routePreview: document.querySelector("#route-preview"),
+  reserveLayer: null,
+  routeLayer: null,
+  appleLayer: null,
+  snakeLayer: null,
 };
 
 const state = {
@@ -38,7 +42,8 @@ const state = {
   stepsTaken: 0,
   running: false,
   status: "running",
-  timerId: 0,
+  motion: null,
+  animationFrameId: 0,
 };
 
 function keyOf(cell) {
@@ -49,6 +54,10 @@ function copyCell(cell) {
   return { x: cell.x, y: cell.y };
 }
 
+function copyCells(cells) {
+  return cells.map(copyCell);
+}
+
 function sameCell(a, b) {
   return Boolean(a && b && a.x === b.x && a.y === b.y);
 }
@@ -57,12 +66,38 @@ function toHuman(cell) {
   return `(${cell.x + 1},${cell.y + 1})`;
 }
 
-function centerPoint(cell) {
-  return `${cell.x * BOARD_UNIT + BOARD_UNIT / 2},${cell.y * BOARD_UNIT + BOARD_UNIT / 2}`;
-}
-
 function clampNumber(value, min, max) {
   return Math.min(max, Math.max(min, value));
+}
+
+function lerp(from, to, progress) {
+  return from + (to - from) * progress;
+}
+
+function easeMotion(progress) {
+  return 0.5 - Math.cos(Math.PI * progress) / 2;
+}
+
+function interpolateCell(from, to, progress) {
+  return {
+    x: lerp(from.x, to.x, progress),
+    y: lerp(from.y, to.y, progress),
+  };
+}
+
+function pointFromCell(cell) {
+  return {
+    x: cell.x * BOARD_UNIT + BOARD_UNIT / 2,
+    y: cell.y * BOARD_UNIT + BOARD_UNIT / 2,
+  };
+}
+
+function pointString(points) {
+  return points.map((point) => `${point.x},${point.y}`).join(" ");
+}
+
+function cellPointString(cells) {
+  return pointString(cells.map(pointFromCell));
 }
 
 function buildEvenWidthCycle(width, height) {
@@ -197,34 +232,254 @@ function computeRoute(head, apple, traversal, maxSteps) {
   return route;
 }
 
-function clearTimer() {
-  if (state.timerId) {
-    window.clearTimeout(state.timerId);
-    state.timerId = 0;
+function getMotionRawProgress(now) {
+  if (!state.motion) {
+    return 0;
+  }
+
+  if (state.motion.frozenProgress !== null) {
+    return state.motion.frozenProgress;
+  }
+
+  return clampNumber((now - state.motion.startedAt) / state.motion.durationMs, 0, 1);
+}
+
+function getMotionProgress(now) {
+  return easeMotion(getMotionRawProgress(now));
+}
+
+function getActiveApple() {
+  return state.motion ? state.motion.targetApple : state.apple;
+}
+
+function getDisplayRoute() {
+  if (state.motion) {
+    return state.motion.routeBeforeStep;
+  }
+
+  return computeRoute(state.snake[0], state.apple, state.traversal, state.width * state.height + 2);
+}
+
+function getVisualSnake(now) {
+  if (!state.motion) {
+    return copyCells(state.snake);
+  }
+
+  const progress = getMotionProgress(now);
+  const { fromSnake, toSnake } = state.motion;
+  const visualSnake = [];
+  const maxLength = Math.max(fromSnake.length, toSnake.length);
+
+  for (let index = 0; index < maxLength; index += 1) {
+    const fromCell = fromSnake[Math.min(index, fromSnake.length - 1)];
+    const toCell = toSnake[Math.min(index, toSnake.length - 1)];
+    visualSnake.push(interpolateCell(fromCell, toCell, progress));
+  }
+
+  return visualSnake;
+}
+
+function getVisualRoute(now) {
+  const activeApple = getActiveApple();
+
+  if (!activeApple) {
+    return [];
+  }
+
+  if (!state.motion) {
+    return computeRoute(state.snake[0], activeApple, state.traversal, state.width * state.height + 2);
+  }
+
+  const visualHead = interpolateCell(state.motion.fromSnake[0], state.motion.toSnake[0], getMotionProgress(now));
+  return [visualHead, ...state.motion.routeBeforeStep.slice(1)];
+}
+
+function getVisualApple(now) {
+  const activeApple = getActiveApple();
+
+  if (!activeApple) {
+    return null;
+  }
+
+  if (!state.motion || !state.motion.willGrow) {
+    return {
+      cell: activeApple,
+      opacity: 1,
+      scale: 1,
+    };
+  }
+
+  const progress = getMotionProgress(now);
+  return {
+    cell: activeApple,
+    opacity: 1 - progress * 0.92,
+    scale: 1 - progress * 0.18,
+  };
+}
+
+function getHeadDirection(visualRoute, visualSnake) {
+  const source = visualRoute.length > 1 ? visualRoute : visualSnake;
+
+  if (source.length > 1) {
+    const dx = source[1].x - source[0].x;
+    const dy = source[1].y - source[0].y;
+    const length = Math.hypot(dx, dy) || 1;
+    return { x: dx / length, y: dy / length };
+  }
+
+  return { x: 1, y: 0 };
+}
+
+function computeStepOutcome() {
+  if (!state.apple || state.status !== "running") {
+    return null;
+  }
+
+  const head = state.snake[0];
+  const nextHead = getNextCell(head, state.apple, state.traversal);
+  const willGrow = sameCell(nextHead, state.apple);
+  const bodyToCheck = willGrow ? state.snake : state.snake.slice(0, -1);
+  const occupied = new Set(bodyToCheck.map(keyOf));
+
+  if (occupied.has(keyOf(nextHead))) {
+    return {
+      nextStatus: "collision",
+    };
+  }
+
+  const nextSnake = [nextHead, ...copyCells(state.snake)];
+
+  if (!willGrow) {
+    nextSnake.pop();
+  }
+
+  let nextApple = state.apple;
+  let nextStatus = "running";
+
+  if (willGrow) {
+    nextApple = spawnApple(state.width, state.height, nextSnake);
+
+    if (!nextApple) {
+      nextStatus = "cleared";
+    }
+  }
+
+  return {
+    nextStatus,
+    nextSnake,
+    nextApple,
+    applesGained: willGrow ? 1 : 0,
+    willGrow,
+  };
+}
+
+function stopAnimationLoop() {
+  if (state.animationFrameId) {
+    window.cancelAnimationFrame(state.animationFrameId);
+    state.animationFrameId = 0;
   }
 }
 
-function scheduleTick() {
-  clearTimer();
+function ensureAnimationLoop() {
+  if (!state.animationFrameId) {
+    state.animationFrameId = window.requestAnimationFrame(animationFrame);
+  }
+}
 
-  if (!state.running || state.status !== "running") {
+function freezeMotion(now) {
+  if (!state.motion || state.motion.frozenProgress !== null) {
     return;
   }
 
-  state.timerId = window.setTimeout(() => {
-    advanceOneStep();
-    scheduleTick();
-  }, 1000 / state.speed);
+  state.motion.frozenProgress = getMotionRawProgress(now);
+}
+
+function resumeMotion(now) {
+  if (!state.motion || state.motion.frozenProgress === null) {
+    return;
+  }
+
+  state.motion.startedAt = now - state.motion.frozenProgress * state.motion.durationMs;
+  state.motion.frozenProgress = null;
+}
+
+function startMotion(now) {
+  if (state.motion || state.status !== "running" || !state.apple) {
+    return false;
+  }
+
+  const outcome = computeStepOutcome();
+
+  if (!outcome) {
+    return false;
+  }
+
+  if (outcome.nextStatus === "collision") {
+    state.running = false;
+    state.status = "collision";
+    render(now);
+    return false;
+  }
+
+  state.motion = {
+    startedAt: now,
+    durationMs: 1000 / state.speed,
+    frozenProgress: null,
+    fromSnake: copyCells(state.snake),
+    toSnake: copyCells(outcome.nextSnake),
+    targetApple: copyCell(state.apple),
+    nextApple: outcome.nextApple ? copyCell(outcome.nextApple) : null,
+    routeBeforeStep: computeRoute(state.snake[0], state.apple, state.traversal, state.width * state.height + 2),
+    applesGained: outcome.applesGained,
+    nextStatus: outcome.nextStatus,
+    willGrow: outcome.willGrow,
+  };
+
+  return true;
+}
+
+function completeMotion() {
+  if (!state.motion) {
+    return;
+  }
+
+  state.snake = copyCells(state.motion.toSnake);
+  state.apple = state.motion.nextApple ? copyCell(state.motion.nextApple) : null;
+  state.applesEaten += state.motion.applesGained;
+  state.stepsTaken += 1;
+  state.status = state.motion.nextStatus;
+  state.motion = null;
+
+  if (state.status !== "running") {
+    state.running = false;
+  }
 }
 
 function setRunning(running) {
-  state.running = running;
+  const now = performance.now();
+
+  if (running) {
+    if (state.status !== "running") {
+      return;
+    }
+
+    state.running = true;
+    resumeMotion(now);
+    updateControls();
+    render(now);
+    ensureAnimationLoop();
+    return;
+  }
+
+  state.running = false;
+  freezeMotion(now);
+  stopAnimationLoop();
   updateControls();
-  scheduleTick();
+  render(now);
 }
 
 function rebuildGame() {
-  clearTimer();
+  stopAnimationLoop();
 
   state.width = clampNumber(Number.parseInt(dom.widthInput.value, 10) || 7, 2, 20);
   state.height = clampNumber(Number.parseInt(dom.heightInput.value, 10) || 5, 2, 20);
@@ -236,55 +491,19 @@ function rebuildGame() {
   state.stepsTaken = 0;
   state.status = state.apple ? "running" : "cleared";
   state.running = state.status === "running";
+  state.motion = null;
 
   syncInputs();
+  renderStaticBoard();
   render();
-  scheduleTick();
-}
 
-function advanceOneStep() {
-  if (!state.apple || state.status !== "running") {
-    return;
+  if (state.running) {
+    ensureAnimationLoop();
   }
-
-  const head = state.snake[0];
-  const nextHead = getNextCell(head, state.apple, state.traversal);
-  const willGrow = sameCell(nextHead, state.apple);
-  const bodyToCheck = willGrow ? state.snake : state.snake.slice(0, -1);
-  const occupied = new Set(bodyToCheck.map(keyOf));
-
-  if (occupied.has(keyOf(nextHead))) {
-    state.running = false;
-    state.status = "collision";
-    clearTimer();
-    render();
-    return;
-  }
-
-  state.snake.unshift(nextHead);
-
-  if (!willGrow) {
-    state.snake.pop();
-  }
-
-  state.stepsTaken += 1;
-
-  if (willGrow) {
-    state.applesEaten += 1;
-    state.apple = spawnApple(state.width, state.height, state.snake);
-
-    if (!state.apple) {
-      state.running = false;
-      state.status = "cleared";
-      clearTimer();
-    }
-  }
-
-  render();
 }
 
 function rerollApple(preferCorner = false) {
-  if (state.status !== "running") {
+  if (state.status !== "running" || state.motion) {
     return;
   }
 
@@ -295,7 +514,6 @@ function rerollApple(preferCorner = false) {
   }
 
   render();
-  scheduleTick();
 }
 
 function syncInputs() {
@@ -329,13 +547,13 @@ function buildStrategyCopy() {
   return `Because ${state.width} x ${state.height} is odd x odd, the main tour uses ${state.width * state.height - 1} cells and keeps (1,1) as a reserved corner.`;
 }
 
-function buildCornerCopy() {
+function buildCornerCopy(activeApple) {
   if (state.traversal.kind === "full-tour") {
     return "There is no special corner case on this board shape.";
   }
 
-  if (sameCell(state.apple, CORNER)) {
-    return "Detour active now: the head will enter (1,1) instead of passing through (2,2), then rejoin the tour at (2,1).";
+  if (sameCell(activeApple, CORNER)) {
+    return "Detour active now: the head enters (1,1) instead of passing through (2,2), then rejoins the tour at (2,1).";
   }
 
   return "If the apple appears at (1,1), the route bends through that corner for one local segment and then rejoins the standing tour.";
@@ -355,86 +573,111 @@ function buildRoutePreview(route) {
 }
 
 function updateControls() {
+  const boardAligned = !state.motion;
+  const canInteractWithApple = state.status === "running" && boardAligned && !state.running;
+
   dom.speedOutput.value = `${state.speed.toFixed(1)}x`;
   dom.playPauseButton.textContent = state.running ? "Pause" : "Resume";
   dom.playPauseButton.disabled = state.status !== "running";
-  dom.stepButton.disabled = state.status !== "running";
-  dom.rerollAppleButton.disabled = state.status !== "running";
+  dom.stepButton.disabled = state.status !== "running" || state.running || !boardAligned;
+  dom.rerollAppleButton.disabled = !canInteractWithApple;
   dom.forceCornerButton.disabled =
-    state.status !== "running" ||
+    !canInteractWithApple ||
     state.traversal.kind !== "corner-detour" ||
     state.snake.some((cell) => sameCell(cell, CORNER));
 }
 
-function renderBoard(route) {
+function renderStaticBoard() {
   const widthPx = state.width * BOARD_UNIT;
   const heightPx = state.height * BOARD_UNIT;
-  const routePoints = route.map(centerPoint).join(" ");
-  const tourPoints = [...state.traversal.order, state.traversal.order[0]].map(centerPoint).join(" ");
-  const snakeLine =
-    state.snake.length > 1
-      ? `<polyline class="snake-line" points="${state.snake.slice().reverse().map(centerPoint).join(" ")}"></polyline>`
-      : "";
-
-  const reservedCorner =
-    state.traversal.kind === "corner-detour" &&
-    !sameCell(state.apple, CORNER) &&
-    !state.snake.some((cell) => sameCell(cell, CORNER));
-
+  const tourPoints = cellPointString([...state.traversal.order, state.traversal.order[0]]);
   const cellsMarkup = getAllCells(state.width, state.height)
     .map((cell) => {
       const x = cell.x * BOARD_UNIT + TILE_INSET;
       const y = cell.y * BOARD_UNIT + TILE_INSET;
       const toneClass = (cell.x + cell.y) % 2 === 0 ? "tile-even" : "tile-odd";
-      const reserveClass = reservedCorner && sameCell(cell, CORNER) ? " tile-reserve" : "";
-
-      return `<rect class="${toneClass} tile-grid${reserveClass}" x="${x}" y="${y}" width="${TILE_SIZE}" height="${TILE_SIZE}" rx="18" ry="18"></rect>`;
+      return `<rect class="${toneClass} tile-grid" x="${x}" y="${y}" width="${TILE_SIZE}" height="${TILE_SIZE}" rx="18" ry="18"></rect>`;
     })
     .join("");
-
-  const reserveLabel = reservedCorner
-    ? `<text class="reserve-label" x="${BOARD_UNIT / 2}" y="${BOARD_UNIT / 2 + 8}" text-anchor="middle">reserve</text>`
-    : "";
-
-  const bodyMarkup = state.snake
-    .slice(1)
-    .map((cell) => {
-      const x = cell.x * BOARD_UNIT + 18;
-      const y = cell.y * BOARD_UNIT + 18;
-      return `<rect class="snake-body" x="${x}" y="${y}" width="64" height="64" rx="22" ry="22"></rect>`;
-    })
-    .join("");
-
-  const head = state.snake[0];
-  const headCx = head.x * BOARD_UNIT + BOARD_UNIT / 2;
-  const headCy = head.y * BOARD_UNIT + BOARD_UNIT / 2;
-  const appleMarkup = state.apple
-    ? [
-        `<circle class="apple-glow" cx="${state.apple.x * BOARD_UNIT + BOARD_UNIT / 2}" cy="${state.apple.y * BOARD_UNIT + BOARD_UNIT / 2}" r="36"></circle>`,
-        `<line class="apple-stem" x1="${state.apple.x * BOARD_UNIT + 50}" y1="${state.apple.y * BOARD_UNIT + 28}" x2="${state.apple.x * BOARD_UNIT + 56}" y2="${state.apple.y * BOARD_UNIT + 16}"></line>`,
-        `<circle class="apple-core" cx="${state.apple.x * BOARD_UNIT + BOARD_UNIT / 2}" cy="${state.apple.y * BOARD_UNIT + BOARD_UNIT / 2}" r="24"></circle>`,
-      ].join("")
-    : "";
 
   dom.boardSvg.setAttribute("viewBox", `0 0 ${widthPx} ${heightPx}`);
   dom.boardSvg.innerHTML = [
     `<rect x="0" y="0" width="${widthPx}" height="${heightPx}" fill="transparent"></rect>`,
-    cellsMarkup,
+    `<g>${cellsMarkup}</g>`,
     `<polyline class="tour-line" points="${tourPoints}"></polyline>`,
-    route.length > 1 ? `<polyline class="route-line" points="${routePoints}"></polyline>` : "",
-    snakeLine,
-    bodyMarkup,
-    appleMarkup,
-    `<circle class="snake-head" cx="${headCx}" cy="${headCy}" r="26"></circle>`,
-    `<circle class="head-eye" cx="${headCx + 9}" cy="${headCy - 7}" r="4"></circle>`,
-    reserveLabel,
+    `<g data-layer="reserve"></g>`,
+    `<g data-layer="route"></g>`,
+    `<g data-layer="apple"></g>`,
+    `<g data-layer="snake"></g>`,
+  ].join("");
+
+  dom.reserveLayer = dom.boardSvg.querySelector('[data-layer="reserve"]');
+  dom.routeLayer = dom.boardSvg.querySelector('[data-layer="route"]');
+  dom.appleLayer = dom.boardSvg.querySelector('[data-layer="apple"]');
+  dom.snakeLayer = dom.boardSvg.querySelector('[data-layer="snake"]');
+}
+
+function renderDynamicBoard(now) {
+  const visualSnake = getVisualSnake(now);
+  const visualRoute = getVisualRoute(now);
+  const visualApple = getVisualApple(now);
+  const head = pointFromCell(visualSnake[0]);
+  const direction = getHeadDirection(visualRoute, visualSnake);
+  const perpendicular = { x: -direction.y, y: direction.x };
+  const eyeLead = 10;
+  const eyeSpread = 6;
+  const eyeA = {
+    x: head.x + direction.x * eyeLead + perpendicular.x * eyeSpread,
+    y: head.y + direction.y * eyeLead + perpendicular.y * eyeSpread,
+  };
+  const eyeB = {
+    x: head.x + direction.x * eyeLead - perpendicular.x * eyeSpread,
+    y: head.y + direction.y * eyeLead - perpendicular.y * eyeSpread,
+  };
+  const reservedCorner =
+    state.traversal.kind === "corner-detour" &&
+    !sameCell(getActiveApple(), CORNER) &&
+    !state.snake.some((cell) => sameCell(cell, CORNER));
+  const bodyPoints = pointString(visualSnake.slice().reverse().map(pointFromCell));
+  const routePoints = pointString(visualRoute.map(pointFromCell));
+
+  dom.reserveLayer.innerHTML = reservedCorner
+    ? [
+        `<rect class="tile-grid tile-reserve" x="${TILE_INSET}" y="${TILE_INSET}" width="${TILE_SIZE}" height="${TILE_SIZE}" rx="18" ry="18"></rect>`,
+        `<text class="reserve-label" x="${BOARD_UNIT / 2}" y="${BOARD_UNIT / 2 + 8}" text-anchor="middle">reserve</text>`,
+      ].join("")
+    : "";
+
+  dom.routeLayer.innerHTML =
+    visualRoute.length > 1
+      ? `<polyline class="route-line" points="${routePoints}"></polyline>`
+      : "";
+
+  dom.appleLayer.innerHTML = visualApple
+    ? [
+        `<g class="apple-group" style="opacity:${visualApple.opacity}" transform="translate(${pointFromCell(visualApple.cell).x} ${pointFromCell(visualApple.cell).y}) scale(${visualApple.scale})">`,
+        `<circle class="apple-glow" cx="0" cy="0" r="36"></circle>`,
+        `<line class="apple-stem" x1="0" y1="-22" x2="7" y2="-34"></line>`,
+        `<circle class="apple-core" cx="0" cy="0" r="24"></circle>`,
+        `</g>`,
+      ].join("")
+    : "";
+
+  dom.snakeLayer.innerHTML = [
+    visualSnake.length > 1 ? `<polyline class="snake-shadow" points="${bodyPoints}"></polyline>` : "",
+    visualSnake.length > 1 ? `<polyline class="snake-line" points="${bodyPoints}"></polyline>` : "",
+    `<circle class="snake-head-shadow" cx="${head.x}" cy="${head.y}" r="31"></circle>`,
+    `<circle class="snake-head" cx="${head.x}" cy="${head.y}" r="26"></circle>`,
+    `<circle class="head-eye" cx="${eyeA.x}" cy="${eyeA.y}" r="3.8"></circle>`,
+    `<circle class="head-eye" cx="${eyeB.x}" cy="${eyeB.y}" r="3.8"></circle>`,
   ].join("");
 }
 
-function render() {
-  const route = computeRoute(state.snake[0], state.apple, state.traversal, state.width * state.height + 2);
-  const routeSteps = route.length > 0 ? route.length - 1 : 0;
-  const appleLabel = state.apple ? toHuman(state.apple) : "none";
+function render(now = performance.now()) {
+  const activeApple = getActiveApple();
+  const displayRoute = getDisplayRoute();
+  const routeSteps = displayRoute.length > 0 ? displayRoute.length - 1 : 0;
+  const appleLabel = activeApple ? toHuman(activeApple) : "none";
 
   dom.boardTitle.textContent = `${state.width} x ${state.height} tour`;
   dom.boardCaption.textContent = `Apple ${appleLabel}. Planned route: ${routeSteps} step${routeSteps === 1 ? "" : "s"} under ${state.width * state.height}.`;
@@ -445,11 +688,33 @@ function render() {
   dom.stepsValue.textContent = String(state.stepsTaken);
   dom.routeStepsValue.textContent = `${routeSteps} / < ${state.width * state.height}`;
   dom.strategyCopy.textContent = buildStrategyCopy();
-  dom.cornerCopy.textContent = buildCornerCopy();
-  dom.routePreview.textContent = buildRoutePreview(route);
+  dom.cornerCopy.textContent = buildCornerCopy(activeApple);
+  dom.routePreview.textContent = buildRoutePreview(displayRoute);
 
   updateControls();
-  renderBoard(route);
+  renderDynamicBoard(now);
+}
+
+function animationFrame(now) {
+  state.animationFrameId = 0;
+
+  if (state.running && state.status === "running" && !state.motion) {
+    startMotion(now);
+  }
+
+  if (state.motion && state.motion.frozenProgress === null && getMotionRawProgress(now) >= 1) {
+    completeMotion();
+
+    if (state.running && state.status === "running") {
+      startMotion(now);
+    }
+  }
+
+  render(now);
+
+  if ((state.running && state.status === "running") || (state.motion && state.motion.frozenProgress === null)) {
+    ensureAnimationLoop();
+  }
 }
 
 dom.setupForm.addEventListener("submit", (event) => {
@@ -463,16 +728,16 @@ dom.playPauseButton.addEventListener("click", () => {
   }
 
   setRunning(!state.running);
-  render();
 });
 
 dom.stepButton.addEventListener("click", () => {
-  if (state.status !== "running") {
+  if (state.status !== "running" || state.running || state.motion) {
     return;
   }
 
-  setRunning(false);
-  advanceOneStep();
+  startMotion(performance.now());
+  render();
+  ensureAnimationLoop();
 });
 
 dom.rerollAppleButton.addEventListener("click", () => {
@@ -484,9 +749,24 @@ dom.forceCornerButton.addEventListener("click", () => {
 });
 
 dom.speedInput.addEventListener("input", () => {
+  const now = performance.now();
   state.speed = clampNumber(Number.parseFloat(dom.speedInput.value) || 4, 1, 12);
+
+  if (state.motion) {
+    const rawProgress = getMotionRawProgress(now);
+    state.motion.durationMs = 1000 / state.speed;
+
+    if (state.motion.frozenProgress === null) {
+      state.motion.startedAt = now - rawProgress * state.motion.durationMs;
+    }
+  }
+
   dom.speedOutput.value = `${state.speed.toFixed(1)}x`;
-  scheduleTick();
+  render(now);
+
+  if (state.running) {
+    ensureAnimationLoop();
+  }
 });
 
 window.addEventListener("keydown", (event) => {
@@ -502,8 +782,11 @@ window.addEventListener("keydown", (event) => {
 
   if (state.status === "running") {
     setRunning(!state.running);
-    render();
   }
+});
+
+window.addEventListener("beforeunload", () => {
+  stopAnimationLoop();
 });
 
 rebuildGame();

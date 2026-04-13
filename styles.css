@@ -237,6 +237,7 @@ input[type="range"] {
   width: 100%;
   height: auto;
   max-height: 82vh;
+  shape-rendering: geometricPrecision;
 }
 
 .legend {
@@ -333,8 +334,17 @@ input[type="range"] {
   stroke-width: 22;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-dasharray: 28 20;
-  animation: route-flow 7s linear infinite;
+  stroke-dasharray: 24 18;
+  animation: route-flow 4.6s linear infinite;
+  filter: drop-shadow(0 0 8px rgba(225, 163, 60, 0.24));
+}
+
+.snake-shadow {
+  fill: none;
+  stroke: rgba(29, 140, 105, 0.14);
+  stroke-width: 54;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .snake-line {
@@ -343,18 +353,25 @@ input[type="range"] {
   stroke-width: 42;
   stroke-linecap: round;
   stroke-linejoin: round;
+  filter: drop-shadow(0 6px 16px rgba(29, 140, 105, 0.18));
 }
 
-.snake-body {
+.snake-head-shadow {
   fill: rgba(29, 140, 105, 0.16);
 }
 
 .snake-head {
   fill: var(--snake);
+  filter: drop-shadow(0 7px 12px rgba(29, 140, 105, 0.22));
 }
 
 .head-eye {
   fill: rgba(249, 246, 239, 0.9);
+}
+
+.apple-group {
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
 .apple-glow {
