@@ -230,14 +230,13 @@ input[type="range"] {
     radial-gradient(circle at top left, rgba(120, 146, 168, 0.08), transparent 40%);
   border: 1px solid var(--line);
   overflow: hidden;
+  aspect-ratio: 7 / 5;
 }
 
-.board-svg {
+.board-canvas {
   display: block;
   width: 100%;
-  height: auto;
-  max-height: 82vh;
-  shape-rendering: geometricPrecision;
+  height: 100%;
 }
 
 .legend {
@@ -293,117 +292,6 @@ input[type="range"] {
 
 .notes-list li + li {
   margin-top: 8px;
-}
-
-.tile-even {
-  fill: rgba(255, 255, 255, 0.65);
-}
-
-.tile-odd {
-  fill: rgba(214, 225, 232, 0.56);
-}
-
-.tile-grid {
-  stroke: rgba(24, 33, 44, 0.1);
-  stroke-width: 2;
-}
-
-.tile-reserve {
-  fill: rgba(215, 189, 132, 0.26);
-}
-
-.reserve-label {
-  fill: rgba(24, 33, 44, 0.5);
-  font-family: "Avenir Next", "Segoe UI", sans-serif;
-  font-size: 18px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.tour-line {
-  fill: none;
-  stroke: rgba(120, 146, 168, 0.95);
-  stroke-width: 14;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.route-line {
-  fill: none;
-  stroke: rgba(225, 163, 60, 0.96);
-  stroke-width: 22;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-dasharray: 24 18;
-  animation: route-flow 4.6s linear infinite;
-  filter: drop-shadow(0 0 8px rgba(225, 163, 60, 0.24));
-}
-
-.snake-shadow {
-  fill: none;
-  stroke: rgba(29, 140, 105, 0.14);
-  stroke-width: 54;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.snake-line {
-  fill: none;
-  stroke: rgba(29, 140, 105, 0.92);
-  stroke-width: 42;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  filter: drop-shadow(0 6px 16px rgba(29, 140, 105, 0.18));
-}
-
-.snake-head-shadow {
-  fill: rgba(29, 140, 105, 0.16);
-}
-
-.snake-head {
-  fill: var(--snake);
-  filter: drop-shadow(0 7px 12px rgba(29, 140, 105, 0.22));
-}
-
-.head-eye {
-  fill: rgba(249, 246, 239, 0.9);
-}
-
-.apple-group {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-.apple-glow {
-  fill: rgba(223, 90, 72, 0.16);
-}
-
-.apple-core {
-  fill: var(--apple);
-  animation: pulse 1.7s ease-in-out infinite;
-  transform-origin: center;
-}
-
-.apple-stem {
-  stroke: #6d4027;
-  stroke-width: 8;
-  stroke-linecap: round;
-}
-
-@keyframes route-flow {
-  to {
-    stroke-dashoffset: -240;
-  }
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.06);
-  }
 }
 
 @keyframes rise-in {

@@ -1,6 +1,3 @@
-const BOARD_UNIT = 100;
-const TILE_INSET = 8;
-const TILE_SIZE = BOARD_UNIT - TILE_INSET * 2;
 const CORNER = { x: 0, y: 0 };
 
 const dom = {
@@ -13,7 +10,8 @@ const dom = {
   stepButton: document.querySelector("#step-button"),
   rerollAppleButton: document.querySelector("#reroll-apple-button"),
   forceCornerButton: document.querySelector("#force-corner-button"),
-  boardSvg: document.querySelector("#board-svg"),
+  boardFrame: document.querySelector("#board-frame"),
+  boardCanvas: document.querySelector("#board-canvas"),
   boardTitle: document.querySelector("#board-title"),
   boardCaption: document.querySelector("#board-caption"),
   statusValue: document.querySelector("#status-value"),
@@ -25,10 +23,6 @@ const dom = {
   strategyCopy: document.querySelector("#strategy-copy"),
   cornerCopy: document.querySelector("#corner-copy"),
   routePreview: document.querySelector("#route-preview"),
-  reserveLayer: null,
-  routeLayer: null,
-  appleLayer: null,
-  snakeLayer: null,
 };
 
 const state = {
@@ -44,6 +38,9 @@ const state = {
   status: "running",
   motion: null,
   animationFrameId: 0,
+  resizeObserver: null,
+  context: dom.boardCanvas.getContext("2d"),
+  canvasMetrics: null,
 };
 
 function keyOf(cell) {
@@ -83,21 +80,6 @@ function interpolateCell(from, to, progress) {
     x: lerp(from.x, to.x, progress),
     y: lerp(from.y, to.y, progress),
   };
-}
-
-function pointFromCell(cell) {
-  return {
-    x: cell.x * BOARD_UNIT + BOARD_UNIT / 2,
-    y: cell.y * BOARD_UNIT + BOARD_UNIT / 2,
-  };
-}
-
-function pointString(points) {
-  return points.map((point) => `${point.x},${point.y}`).join(" ");
-}
-
-function cellPointString(cells) {
-  return pointString(cells.map(pointFromCell));
 }
 
 function buildEvenWidthCycle(width, height) {
@@ -266,13 +248,12 @@ function getVisualSnake(now) {
   }
 
   const progress = getMotionProgress(now);
-  const { fromSnake, toSnake } = state.motion;
   const visualSnake = [];
-  const maxLength = Math.max(fromSnake.length, toSnake.length);
+  const maxLength = Math.max(state.motion.fromSnake.length, state.motion.toSnake.length);
 
   for (let index = 0; index < maxLength; index += 1) {
-    const fromCell = fromSnake[Math.min(index, fromSnake.length - 1)];
-    const toCell = toSnake[Math.min(index, toSnake.length - 1)];
+    const fromCell = state.motion.fromSnake[Math.min(index, state.motion.fromSnake.length - 1)];
+    const toCell = state.motion.toSnake[Math.min(index, state.motion.toSnake.length - 1)];
     visualSnake.push(interpolateCell(fromCell, toCell, progress));
   }
 
@@ -290,8 +271,10 @@ function getVisualRoute(now) {
     return computeRoute(state.snake[0], activeApple, state.traversal, state.width * state.height + 2);
   }
 
-  const visualHead = interpolateCell(state.motion.fromSnake[0], state.motion.toSnake[0], getMotionProgress(now));
-  return [visualHead, ...state.motion.routeBeforeStep.slice(1)];
+  return [
+    interpolateCell(state.motion.fromSnake[0], state.motion.toSnake[0], getMotionProgress(now)),
+    ...state.motion.routeBeforeStep.slice(1),
+  ];
 }
 
 function getVisualApple(now) {
@@ -301,11 +284,13 @@ function getVisualApple(now) {
     return null;
   }
 
+  const bob = 1 + Math.sin(now / 260) * 0.028;
+
   if (!state.motion || !state.motion.willGrow) {
     return {
       cell: activeApple,
       opacity: 1,
-      scale: 1,
+      scale: bob,
     };
   }
 
@@ -313,7 +298,7 @@ function getVisualApple(now) {
   return {
     cell: activeApple,
     opacity: 1 - progress * 0.92,
-    scale: 1 - progress * 0.18,
+    scale: bob * (1 - progress * 0.18),
   };
 }
 
@@ -342,9 +327,7 @@ function computeStepOutcome() {
   const occupied = new Set(bodyToCheck.map(keyOf));
 
   if (occupied.has(keyOf(nextHead))) {
-    return {
-      nextStatus: "collision",
-    };
+    return { nextStatus: "collision" };
   }
 
   const nextSnake = [nextHead, ...copyCells(state.snake)];
@@ -478,49 +461,259 @@ function setRunning(running) {
   render(now);
 }
 
-function rebuildGame() {
-  stopAnimationLoop();
-
-  state.width = clampNumber(Number.parseInt(dom.widthInput.value, 10) || 7, 2, 20);
-  state.height = clampNumber(Number.parseInt(dom.heightInput.value, 10) || 5, 2, 20);
-  state.speed = clampNumber(Number.parseFloat(dom.speedInput.value) || 4, 1, 12);
-  state.traversal = buildTraversal(state.width, state.height);
-  state.snake = [pickRandomCell(getAllCells(state.width, state.height))];
-  state.apple = spawnApple(state.width, state.height, state.snake);
-  state.applesEaten = 0;
-  state.stepsTaken = 0;
-  state.status = state.apple ? "running" : "cleared";
-  state.running = state.status === "running";
-  state.motion = null;
-
-  syncInputs();
-  renderStaticBoard();
-  render();
-
-  if (state.running) {
-    ensureAnimationLoop();
-  }
-}
-
-function rerollApple(preferCorner = false) {
-  if (state.status !== "running" || state.motion) {
-    return;
-  }
-
-  if (preferCorner && state.traversal.kind === "corner-detour" && !state.snake.some((cell) => sameCell(cell, CORNER))) {
-    state.apple = copyCell(CORNER);
-  } else {
-    state.apple = spawnApple(state.width, state.height, state.snake);
-  }
-
-  render();
-}
-
 function syncInputs() {
   dom.widthInput.value = String(state.width);
   dom.heightInput.value = String(state.height);
   dom.speedInput.value = String(state.speed);
   dom.speedOutput.value = `${state.speed.toFixed(1)}x`;
+}
+
+function setBoardAspect() {
+  dom.boardFrame.style.aspectRatio = `${state.width} / ${state.height}`;
+}
+
+function resizeCanvas() {
+  const rect = dom.boardFrame.getBoundingClientRect();
+
+  if (!rect.width || !rect.height) {
+    return false;
+  }
+
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const pixelWidth = Math.round(rect.width * dpr);
+  const pixelHeight = Math.round(rect.height * dpr);
+
+  if (dom.boardCanvas.width !== pixelWidth || dom.boardCanvas.height !== pixelHeight) {
+    dom.boardCanvas.width = pixelWidth;
+    dom.boardCanvas.height = pixelHeight;
+  }
+
+  const unit = Math.min(rect.width / state.width, rect.height / state.height);
+  const boardWidth = unit * state.width;
+  const boardHeight = unit * state.height;
+
+  state.canvasMetrics = {
+    dpr,
+    width: rect.width,
+    height: rect.height,
+    unit,
+    offsetX: (rect.width - boardWidth) / 2,
+    offsetY: (rect.height - boardHeight) / 2,
+    boardWidth,
+    boardHeight,
+    cellInset: unit * 0.08,
+  };
+
+  return true;
+}
+
+function pointFromCell(cell, metrics) {
+  return {
+    x: metrics.offsetX + (cell.x + 0.5) * metrics.unit,
+    y: metrics.offsetY + (cell.y + 0.5) * metrics.unit,
+  };
+}
+
+function traceRoundedRect(ctx, x, y, width, height, radius) {
+  const limited = Math.min(radius, width / 2, height / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + limited, y);
+  ctx.arcTo(x + width, y, x + width, y + height, limited);
+  ctx.arcTo(x + width, y + height, x, y + height, limited);
+  ctx.arcTo(x, y + height, x, y, limited);
+  ctx.arcTo(x, y, x + width, y, limited);
+  ctx.closePath();
+}
+
+function tracePolyline(ctx, points) {
+  if (points.length === 0) {
+    return;
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+
+  for (let index = 1; index < points.length; index += 1) {
+    ctx.lineTo(points[index].x, points[index].y);
+  }
+}
+
+function traceSmoothPath(ctx, points) {
+  if (points.length === 0) {
+    return;
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+
+  if (points.length === 1) {
+    return;
+  }
+
+  if (points.length === 2) {
+    ctx.lineTo(points[1].x, points[1].y);
+    return;
+  }
+
+  for (let index = 1; index < points.length - 1; index += 1) {
+    const midpoint = {
+      x: (points[index].x + points[index + 1].x) / 2,
+      y: (points[index].y + points[index + 1].y) / 2,
+    };
+    ctx.quadraticCurveTo(points[index].x, points[index].y, midpoint.x, midpoint.y);
+  }
+
+  const last = points[points.length - 1];
+  ctx.lineTo(last.x, last.y);
+}
+
+function drawBoard(now) {
+  if (!resizeCanvas()) {
+    return;
+  }
+
+  const ctx = state.context;
+  const metrics = state.canvasMetrics;
+  const visualSnake = getVisualSnake(now);
+  const visualRoute = getVisualRoute(now);
+  const visualApple = getVisualApple(now);
+  const activeApple = getActiveApple();
+  const reservedCorner =
+    state.traversal.kind === "corner-detour" &&
+    !sameCell(activeApple, CORNER) &&
+    !state.snake.some((cell) => sameCell(cell, CORNER));
+
+  ctx.setTransform(metrics.dpr, 0, 0, metrics.dpr, 0, 0);
+  ctx.clearRect(0, 0, metrics.width, metrics.height);
+
+  for (let y = 0; y < state.height; y += 1) {
+    for (let x = 0; x < state.width; x += 1) {
+      const cellX = metrics.offsetX + x * metrics.unit + metrics.cellInset;
+      const cellY = metrics.offsetY + y * metrics.unit + metrics.cellInset;
+      const cellSize = metrics.unit - metrics.cellInset * 2;
+
+      ctx.fillStyle = (x + y) % 2 === 0 ? "rgba(255, 255, 255, 0.65)" : "rgba(214, 225, 232, 0.56)";
+      ctx.strokeStyle = "rgba(24, 33, 44, 0.1)";
+      ctx.lineWidth = Math.max(1.5, metrics.unit * 0.02);
+      traceRoundedRect(ctx, cellX, cellY, cellSize, cellSize, metrics.unit * 0.18);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  if (reservedCorner) {
+    const reserveX = metrics.offsetX + metrics.cellInset;
+    const reserveY = metrics.offsetY + metrics.cellInset;
+    const reserveSize = metrics.unit - metrics.cellInset * 2;
+    traceRoundedRect(ctx, reserveX, reserveY, reserveSize, reserveSize, metrics.unit * 0.18);
+    ctx.fillStyle = "rgba(215, 189, 132, 0.26)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(24, 33, 44, 0.1)";
+    ctx.stroke();
+    ctx.fillStyle = "rgba(24, 33, 44, 0.48)";
+    ctx.font = `${Math.max(11, metrics.unit * 0.16)}px "Avenir Next", "Segoe UI", sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("reserve", metrics.offsetX + metrics.unit / 2, metrics.offsetY + metrics.unit / 2 + metrics.unit * 0.03);
+  }
+
+  const tourPoints = [...state.traversal.order, state.traversal.order[0]].map((cell) => pointFromCell(cell, metrics));
+  tracePolyline(ctx, tourPoints);
+  ctx.strokeStyle = "rgba(120, 146, 168, 0.92)";
+  ctx.lineWidth = metrics.unit * 0.14;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.stroke();
+
+  if (visualRoute.length > 1) {
+    const routePoints = visualRoute.map((cell) => pointFromCell(cell, metrics));
+    ctx.save();
+    traceSmoothPath(ctx, routePoints);
+    ctx.strokeStyle = "rgba(225, 163, 60, 0.98)";
+    ctx.lineWidth = metrics.unit * 0.22;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.setLineDash([metrics.unit * 0.24, metrics.unit * 0.18]);
+    ctx.lineDashOffset = -(now / 12);
+    ctx.shadowColor = "rgba(225, 163, 60, 0.22)";
+    ctx.shadowBlur = metrics.unit * 0.18;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  const snakePoints = visualSnake.slice().reverse().map((cell) => pointFromCell(cell, metrics));
+
+  if (snakePoints.length > 1) {
+    ctx.save();
+    traceSmoothPath(ctx, snakePoints);
+    ctx.strokeStyle = "rgba(29, 140, 105, 0.14)";
+    ctx.lineWidth = metrics.unit * 0.54;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    traceSmoothPath(ctx, snakePoints);
+    ctx.strokeStyle = "rgba(29, 140, 105, 0.94)";
+    ctx.lineWidth = metrics.unit * 0.42;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.shadowColor = "rgba(29, 140, 105, 0.18)";
+    ctx.shadowBlur = metrics.unit * 0.18;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (visualApple) {
+    const applePoint = pointFromCell(visualApple.cell, metrics);
+    ctx.save();
+    ctx.translate(applePoint.x, applePoint.y);
+    ctx.scale(visualApple.scale, visualApple.scale);
+    ctx.globalAlpha = visualApple.opacity;
+    ctx.fillStyle = "rgba(223, 90, 72, 0.16)";
+    ctx.beginPath();
+    ctx.arc(0, 0, metrics.unit * 0.36, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#6d4027";
+    ctx.lineWidth = metrics.unit * 0.08;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(0, -metrics.unit * 0.22);
+    ctx.lineTo(metrics.unit * 0.07, -metrics.unit * 0.34);
+    ctx.stroke();
+    ctx.fillStyle = "#df5a48";
+    ctx.beginPath();
+    ctx.arc(0, 0, metrics.unit * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const head = pointFromCell(visualSnake[0], metrics);
+  const direction = getHeadDirection(visualRoute, visualSnake);
+  const perpendicular = { x: -direction.y, y: direction.x };
+  const eyeLead = metrics.unit * 0.1;
+  const eyeSpread = metrics.unit * 0.06;
+
+  ctx.fillStyle = "rgba(29, 140, 105, 0.16)";
+  ctx.beginPath();
+  ctx.arc(head.x, head.y, metrics.unit * 0.31, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.fillStyle = "#1d8c69";
+  ctx.shadowColor = "rgba(29, 140, 105, 0.22)";
+  ctx.shadowBlur = metrics.unit * 0.16;
+  ctx.beginPath();
+  ctx.arc(head.x, head.y, metrics.unit * 0.26, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = "rgba(249, 246, 239, 0.92)";
+  ctx.beginPath();
+  ctx.arc(head.x + direction.x * eyeLead + perpendicular.x * eyeSpread, head.y + direction.y * eyeLead + perpendicular.y * eyeSpread, metrics.unit * 0.038, 0, Math.PI * 2);
+  ctx.arc(head.x + direction.x * eyeLead - perpendicular.x * eyeSpread, head.y + direction.y * eyeLead - perpendicular.y * eyeSpread, metrics.unit * 0.038, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 function buildStatusLabel() {
@@ -587,92 +780,6 @@ function updateControls() {
     state.snake.some((cell) => sameCell(cell, CORNER));
 }
 
-function renderStaticBoard() {
-  const widthPx = state.width * BOARD_UNIT;
-  const heightPx = state.height * BOARD_UNIT;
-  const tourPoints = cellPointString([...state.traversal.order, state.traversal.order[0]]);
-  const cellsMarkup = getAllCells(state.width, state.height)
-    .map((cell) => {
-      const x = cell.x * BOARD_UNIT + TILE_INSET;
-      const y = cell.y * BOARD_UNIT + TILE_INSET;
-      const toneClass = (cell.x + cell.y) % 2 === 0 ? "tile-even" : "tile-odd";
-      return `<rect class="${toneClass} tile-grid" x="${x}" y="${y}" width="${TILE_SIZE}" height="${TILE_SIZE}" rx="18" ry="18"></rect>`;
-    })
-    .join("");
-
-  dom.boardSvg.setAttribute("viewBox", `0 0 ${widthPx} ${heightPx}`);
-  dom.boardSvg.innerHTML = [
-    `<rect x="0" y="0" width="${widthPx}" height="${heightPx}" fill="transparent"></rect>`,
-    `<g>${cellsMarkup}</g>`,
-    `<polyline class="tour-line" points="${tourPoints}"></polyline>`,
-    `<g data-layer="reserve"></g>`,
-    `<g data-layer="route"></g>`,
-    `<g data-layer="apple"></g>`,
-    `<g data-layer="snake"></g>`,
-  ].join("");
-
-  dom.reserveLayer = dom.boardSvg.querySelector('[data-layer="reserve"]');
-  dom.routeLayer = dom.boardSvg.querySelector('[data-layer="route"]');
-  dom.appleLayer = dom.boardSvg.querySelector('[data-layer="apple"]');
-  dom.snakeLayer = dom.boardSvg.querySelector('[data-layer="snake"]');
-}
-
-function renderDynamicBoard(now) {
-  const visualSnake = getVisualSnake(now);
-  const visualRoute = getVisualRoute(now);
-  const visualApple = getVisualApple(now);
-  const head = pointFromCell(visualSnake[0]);
-  const direction = getHeadDirection(visualRoute, visualSnake);
-  const perpendicular = { x: -direction.y, y: direction.x };
-  const eyeLead = 10;
-  const eyeSpread = 6;
-  const eyeA = {
-    x: head.x + direction.x * eyeLead + perpendicular.x * eyeSpread,
-    y: head.y + direction.y * eyeLead + perpendicular.y * eyeSpread,
-  };
-  const eyeB = {
-    x: head.x + direction.x * eyeLead - perpendicular.x * eyeSpread,
-    y: head.y + direction.y * eyeLead - perpendicular.y * eyeSpread,
-  };
-  const reservedCorner =
-    state.traversal.kind === "corner-detour" &&
-    !sameCell(getActiveApple(), CORNER) &&
-    !state.snake.some((cell) => sameCell(cell, CORNER));
-  const bodyPoints = pointString(visualSnake.slice().reverse().map(pointFromCell));
-  const routePoints = pointString(visualRoute.map(pointFromCell));
-
-  dom.reserveLayer.innerHTML = reservedCorner
-    ? [
-        `<rect class="tile-grid tile-reserve" x="${TILE_INSET}" y="${TILE_INSET}" width="${TILE_SIZE}" height="${TILE_SIZE}" rx="18" ry="18"></rect>`,
-        `<text class="reserve-label" x="${BOARD_UNIT / 2}" y="${BOARD_UNIT / 2 + 8}" text-anchor="middle">reserve</text>`,
-      ].join("")
-    : "";
-
-  dom.routeLayer.innerHTML =
-    visualRoute.length > 1
-      ? `<polyline class="route-line" points="${routePoints}"></polyline>`
-      : "";
-
-  dom.appleLayer.innerHTML = visualApple
-    ? [
-        `<g class="apple-group" style="opacity:${visualApple.opacity}" transform="translate(${pointFromCell(visualApple.cell).x} ${pointFromCell(visualApple.cell).y}) scale(${visualApple.scale})">`,
-        `<circle class="apple-glow" cx="0" cy="0" r="36"></circle>`,
-        `<line class="apple-stem" x1="0" y1="-22" x2="7" y2="-34"></line>`,
-        `<circle class="apple-core" cx="0" cy="0" r="24"></circle>`,
-        `</g>`,
-      ].join("")
-    : "";
-
-  dom.snakeLayer.innerHTML = [
-    visualSnake.length > 1 ? `<polyline class="snake-shadow" points="${bodyPoints}"></polyline>` : "",
-    visualSnake.length > 1 ? `<polyline class="snake-line" points="${bodyPoints}"></polyline>` : "",
-    `<circle class="snake-head-shadow" cx="${head.x}" cy="${head.y}" r="31"></circle>`,
-    `<circle class="snake-head" cx="${head.x}" cy="${head.y}" r="26"></circle>`,
-    `<circle class="head-eye" cx="${eyeA.x}" cy="${eyeA.y}" r="3.8"></circle>`,
-    `<circle class="head-eye" cx="${eyeB.x}" cy="${eyeB.y}" r="3.8"></circle>`,
-  ].join("");
-}
-
 function render(now = performance.now()) {
   const activeApple = getActiveApple();
   const displayRoute = getDisplayRoute();
@@ -692,7 +799,7 @@ function render(now = performance.now()) {
   dom.routePreview.textContent = buildRoutePreview(displayRoute);
 
   updateControls();
-  renderDynamicBoard(now);
+  drawBoard(now);
 }
 
 function animationFrame(now) {
@@ -714,6 +821,51 @@ function animationFrame(now) {
 
   if ((state.running && state.status === "running") || (state.motion && state.motion.frozenProgress === null)) {
     ensureAnimationLoop();
+  }
+}
+
+function rebuildGame() {
+  stopAnimationLoop();
+
+  state.width = clampNumber(Number.parseInt(dom.widthInput.value, 10) || 7, 2, 20);
+  state.height = clampNumber(Number.parseInt(dom.heightInput.value, 10) || 5, 2, 20);
+  state.speed = clampNumber(Number.parseFloat(dom.speedInput.value) || 4, 1, 12);
+  state.traversal = buildTraversal(state.width, state.height);
+  state.snake = [pickRandomCell(getAllCells(state.width, state.height))];
+  state.apple = spawnApple(state.width, state.height, state.snake);
+  state.applesEaten = 0;
+  state.stepsTaken = 0;
+  state.status = state.apple ? "running" : "cleared";
+  state.running = state.status === "running";
+  state.motion = null;
+
+  syncInputs();
+  setBoardAspect();
+  resizeCanvas();
+  render();
+
+  if (state.running) {
+    ensureAnimationLoop();
+  }
+}
+
+function rerollApple(preferCorner = false) {
+  if (state.status !== "running" || state.motion) {
+    return;
+  }
+
+  if (preferCorner && state.traversal.kind === "corner-detour" && !state.snake.some((cell) => sameCell(cell, CORNER))) {
+    state.apple = copyCell(CORNER);
+  } else {
+    state.apple = spawnApple(state.width, state.height, state.snake);
+  }
+
+  render();
+}
+
+function handleBoardResize() {
+  if (resizeCanvas()) {
+    render();
   }
 }
 
@@ -785,8 +937,22 @@ window.addEventListener("keydown", (event) => {
   }
 });
 
+window.addEventListener("resize", handleBoardResize);
+
 window.addEventListener("beforeunload", () => {
   stopAnimationLoop();
+
+  if (state.resizeObserver) {
+    state.resizeObserver.disconnect();
+  }
 });
 
+if ("ResizeObserver" in window) {
+  state.resizeObserver = new ResizeObserver(() => {
+    handleBoardResize();
+  });
+  state.resizeObserver.observe(dom.boardFrame);
+}
+
+setBoardAspect();
 rebuildGame();
