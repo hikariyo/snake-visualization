@@ -282,6 +282,27 @@ function getVisualRoute(now) {
   ];
 }
 
+function getSnakeSpine(now) {
+  if (!state.motion) {
+    return state.snake.slice().reverse().map(copyCell);
+  }
+
+  const progress = getMotionProgress(now);
+  const fromSnake = state.motion.fromSnake;
+  const headPoint = interpolateCell(fromSnake[0], state.motion.toSnake[0], progress);
+
+  if (state.motion.willGrow) {
+    return [...fromSnake.slice().reverse().map(copyCell), headPoint];
+  }
+
+  if (fromSnake.length === 1) {
+    return [headPoint];
+  }
+
+  const tailPoint = interpolateCell(fromSnake[fromSnake.length - 1], fromSnake[fromSnake.length - 2], progress);
+  return [tailPoint, ...fromSnake.slice(0, -1).reverse().map(copyCell), headPoint];
+}
+
 function getVisualApple(now) {
   const activeApple = getActiveApple();
 
@@ -560,6 +581,7 @@ function drawBoard(now) {
   const ctx = state.context;
   const metrics = state.canvasMetrics;
   const visualSnake = getVisualSnake(now);
+  const snakeSpine = getSnakeSpine(now);
   const visualRoute = getVisualRoute(now);
   const visualApple = getVisualApple(now);
   const activeApple = getActiveApple();
@@ -604,7 +626,7 @@ function drawBoard(now) {
     ctx.restore();
   }
 
-  const snakePoints = visualSnake.slice().reverse().map((cell) => pointFromCell(cell, metrics));
+  const snakePoints = snakeSpine.map((cell) => pointFromCell(cell, metrics));
 
   if (snakePoints.length > 1) {
     ctx.save();
