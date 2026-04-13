@@ -473,7 +473,6 @@ function setRunning(running) {
     }
 
     state.running = true;
-    resumeMotion(now);
     updateControls();
     render(now);
     ensureAnimationLoop();
@@ -481,8 +480,12 @@ function setRunning(running) {
   }
 
   state.running = false;
-  freezeMotion(now);
   stopAnimationLoop();
+
+  if (state.motion) {
+    completeMotion();
+  }
+
   updateControls();
   render(now);
 }
