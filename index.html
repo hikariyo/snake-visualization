@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ICPC Snake Tour Visualizer</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <section class="workspace">
+        <section class="board-stage">
+          <div class="board-meta">
+            <div>
+              <p class="section-kicker">Board</p>
+              <h2 id="board-title">7 x 5 tour</h2>
+            </div>
+            <p class="board-caption" id="board-caption">
+              The highlighted route is the current walk from the head to the
+              apple.
+            </p>
+          </div>
+
+          <div class="board-frame">
+            <svg
+              id="board-svg"
+              class="board-svg"
+              viewBox="0 0 700 500"
+              role="img"
+              aria-label="Snake grid visualizer"
+            ></svg>
+          </div>
+
+          <div class="legend">
+            <div class="legend-item">
+              <span class="legend-swatch legend-swatch-tour"></span>
+              <span>Base tour</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-swatch legend-swatch-route"></span>
+              <span>Current route to apple</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-swatch legend-swatch-snake"></span>
+              <span>Snake</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-swatch legend-swatch-apple"></span>
+              <span>Apple</span>
+            </div>
+          </div>
+        </section>
+
+        <aside class="rail rail-left">
+          <form id="setup-form" class="section-block">
+            <div class="section-head">
+              <p class="section-kicker">Setup</p>
+              <h2>Board controls</h2>
+            </div>
+
+            <label class="field">
+              <span>Width n</span>
+              <input id="width-input" name="width" type="number" min="2" max="20" value="7" />
+            </label>
+
+            <label class="field">
+              <span>Height m</span>
+              <input id="height-input" name="height" type="number" min="2" max="20" value="5" />
+            </label>
+
+            <label class="field">
+              <div class="field-row">
+                <span>Speed</span>
+                <output id="speed-output" for="speed-input">4.0x</output>
+              </div>
+              <input id="speed-input" name="speed" type="range" min="1" max="12" step="0.5" value="4" />
+            </label>
+
+            <div class="button-row">
+              <button class="button button-primary" type="submit">Rebuild board</button>
+              <button class="button" id="step-button" type="button">Step</button>
+            </div>
+
+            <div class="button-row">
+              <button class="button" id="play-pause-button" type="button">Pause</button>
+              <button class="button" id="reroll-apple-button" type="button">Roll apple</button>
+            </div>
+
+            <div class="button-row">
+              <button class="button" id="force-corner-button" type="button">
+                Force apple at (1,1)
+              </button>
+            </div>
+          </form>
+
+          <section class="section-block">
+            <div class="section-head">
+              <p class="section-kicker">State</p>
+              <h2>Simulation</h2>
+            </div>
+
+            <dl class="stats-grid">
+              <div>
+                <dt>Status</dt>
+                <dd id="status-value">Running</dd>
+              </div>
+              <div>
+                <dt>Strategy</dt>
+                <dd id="strategy-value">Full tour</dd>
+              </div>
+              <div>
+                <dt>Snake length</dt>
+                <dd id="length-value">1</dd>
+              </div>
+              <div>
+                <dt>Apples eaten</dt>
+                <dd id="apples-value">0</dd>
+              </div>
+              <div>
+                <dt>Steps taken</dt>
+                <dd id="steps-value">0</dd>
+              </div>
+              <div>
+                <dt>Planned route</dt>
+                <dd id="route-steps-value">0</dd>
+              </div>
+            </dl>
+          </section>
+        </aside>
+
+        <aside class="rail rail-right">
+          <section class="section-block">
+            <div class="section-head">
+              <p class="section-kicker">Reasoning</p>
+              <h2>Current guarantee</h2>
+            </div>
+
+            <p class="detail-copy" id="strategy-copy">
+              One dimension is even, so the board admits a full tour over every
+              cell.
+            </p>
+            <p class="detail-copy" id="corner-copy">
+              When both dimensions are odd, the visualizer reserves the corner
+              cell (1,1) until an apple appears there.
+            </p>
+          </section>
+
+          <section class="section-block">
+            <div class="section-head">
+              <p class="section-kicker">Route preview</p>
+              <h2>Upcoming cells</h2>
+            </div>
+
+            <p class="route-preview" id="route-preview">
+              (1,1)
+            </p>
+          </section>
+
+          <section class="section-block">
+            <div class="section-head">
+              <p class="section-kicker">How to read it</p>
+              <h2>Notes</h2>
+            </div>
+
+            <ul class="notes-list">
+              <li>The snake starts at a random cell with length 1.</li>
+              <li>New apples spawn uniformly on currently unoccupied cells.</li>
+              <li>The bright polyline is the exact route currently planned.</li>
+              <li>On odd x odd boards, forcing an apple at (1,1) triggers the local swap through that corner.</li>
+            </ul>
+          </section>
+        </aside>
+      </section>
+    </main>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>
