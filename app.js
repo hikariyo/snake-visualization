@@ -480,7 +480,6 @@ function setRunning(running) {
   }
 
   state.running = false;
-  stopAnimationLoop();
 
   if (state.motion) {
     completeMotion();
@@ -488,6 +487,7 @@ function setRunning(running) {
 
   updateControls();
   render(now);
+  ensureAnimationLoop();
 }
 
 function syncInputs() {
@@ -862,7 +862,7 @@ function animationFrame(now) {
 
   render(now);
 
-  if ((state.running && state.status === "running") || (state.motion && state.motion.frozenProgress === null)) {
+  if (state.status === "running" || (state.motion && state.motion.frozenProgress === null)) {
     ensureAnimationLoop();
   }
 }
