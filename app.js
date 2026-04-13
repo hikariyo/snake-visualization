@@ -20,13 +20,10 @@ const dom = {
   applesValue: document.querySelector("#apples-value"),
   stepsValue: document.querySelector("#steps-value"),
   routeStepsValue: document.querySelector("#route-steps-value"),
-  strategyCopy: document.querySelector("#strategy-copy"),
-  cornerCopy: document.querySelector("#corner-copy"),
-  routePreview: document.querySelector("#route-preview"),
 };
 
 const state = {
-  width: 7,
+  width: 9,
   height: 5,
   speed: 4,
   traversal: null,
@@ -761,39 +758,6 @@ function buildStrategyLabel() {
   return state.traversal.kind === "full-tour" ? "Full tour" : "Corner detour";
 }
 
-function buildStrategyCopy() {
-  if (state.traversal.kind === "full-tour") {
-    return `Because ${state.width} x ${state.height} has an even dimension, the visualizer builds one closed tour across all ${state.width * state.height} cells.`;
-  }
-
-  return `Because ${state.width} x ${state.height} is odd x odd, the main tour uses ${state.width * state.height - 1} cells and keeps (1,1) as a reserved corner.`;
-}
-
-function buildCornerCopy(activeApple) {
-  if (state.traversal.kind === "full-tour") {
-    return "There is no special corner case on this board shape.";
-  }
-
-  if (sameCell(activeApple, CORNER)) {
-    return "Detour active now: the head enters (1,1) instead of passing through (2,2), then rejoins the tour at (2,1).";
-  }
-
-  return "If the apple appears at (1,1), the route bends through that corner for one local segment and then rejoins the standing tour.";
-}
-
-function buildRoutePreview(route) {
-  if (route.length === 0) {
-    return "No route";
-  }
-
-  const preview = route
-    .slice(0, 7)
-    .map(toHuman)
-    .join(" -> ");
-
-  return route.length > 7 ? `${preview} -> ...` : preview;
-}
-
 function updateControls() {
   const boardAligned = !state.motion;
   const canInteractWithApple = state.status === "running" && boardAligned && !state.running;
@@ -841,9 +805,6 @@ function renderHud(activeApple, displayRoute) {
   dom.applesValue.textContent = String(state.applesEaten);
   dom.stepsValue.textContent = String(state.stepsTaken);
   dom.routeStepsValue.textContent = `${routeSteps} / < ${state.width * state.height}`;
-  dom.strategyCopy.textContent = buildStrategyCopy();
-  dom.cornerCopy.textContent = buildCornerCopy(activeApple);
-  dom.routePreview.textContent = buildRoutePreview(displayRoute);
   updateControls();
 }
 

@@ -69,10 +69,7 @@ h2 {
   font-size: 1.45rem;
 }
 
-.detail-copy,
-.board-caption,
-.notes-list,
-.route-preview {
+.board-caption {
   color: var(--muted);
   line-height: 1.55;
 }
@@ -274,24 +271,6 @@ input[type="range"] {
 
 .legend-swatch-apple {
   background: var(--apple);
-}
-
-.detail-copy {
-  margin: 0 0 12px;
-}
-
-.route-preview {
-  margin: 0;
-  font-size: 0.98rem;
-}
-
-.notes-list {
-  margin: 0;
-  padding-left: 18px;
-}
-
-.notes-list li + li {
-  margin-top: 8px;
 }
 
 @keyframes rise-in {
