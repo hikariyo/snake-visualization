@@ -47,6 +47,63 @@ output {
   padding: 18px 0 36px;
 }
 
+.shell-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  margin-bottom: 18px;
+  padding: 16px 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(12px);
+}
+
+.shell-copy-block {
+  min-width: 0;
+}
+
+.shell-copy {
+  margin: 0;
+  max-width: 38rem;
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.repo-link {
+  display: grid;
+  flex-shrink: 0;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  padding-left: 18px;
+  border-left: 1px solid var(--line);
+  color: var(--muted);
+  text-decoration: none;
+  transition:
+    border-color 0.18s ease,
+    color 0.18s ease;
+}
+
+.repo-link:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.repo-link-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.repo-link-value {
+  font-family: "SFMono-Regular", "Menlo", "Consolas", monospace;
+  font-size: 0.82rem;
+}
+
 .eyebrow,
 .section-kicker {
   margin: 0 0 8px;
@@ -298,6 +355,21 @@ input[type="range"] {
   .shell {
     width: min(100% - 24px, 1440px);
     padding-top: 18px;
+  }
+
+  .shell-bar {
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: flex-start;
+  }
+
+  .repo-link {
+    flex-shrink: 1;
+    width: 100%;
+    padding-left: 0;
+    padding-top: 14px;
+    border-left: 0;
+    border-top: 1px solid var(--line);
   }
 
   .board-stage,

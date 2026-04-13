@@ -1,23 +1,25 @@
 # ICPC Snake Tour Visualizer
 
-This repo contains a small static web app that visualizes the snake strategy described in the prompt:
+Snake game strategy visualization, based on an ICPC problem.
 
-- If one of `n` or `m` is even, the snake follows one closed tour through every cell.
-- If both are odd, the base tour skips `(1,1)` and uses a local splice when an apple appears in that corner.
-- Apples are generated uniformly on unoccupied cells, and the overlay shows the exact route currently planned from the head to the apple.
+This project is a small static web app for visualizing snake movement on a configurable board. It shows the board, the snake, the current apple, the planned route, and live simulation stats.
 
-## Run locally
+## What It Shows
 
-Because the app is plain HTML, CSS, and JavaScript, you can open `index.html` directly in a browser or serve the directory with a lightweight static server:
+- Configurable board sizes from `2 x 2` to `20 x 20`
+- A live snake simulation rendered on canvas
+- The current route from the snake to the apple
+- Simulation stats such as status, snake length, apples eaten, steps taken, and route length
 
-```bash
-python3 -m http.server 8000
-```
+## Controls
 
-Then open `http://localhost:8000`.
+- `Width`, `Height`: board size, from `2` to `20`
+- `Speed`: simulation speed, from `1x` to `12x`
+- `Rebuild board`: create a new board with the current settings
+- `Step`: advance the simulation by one move while paused
+- `Pause` / `Resume`: toggle continuous playback
+- `Roll apple`: spawn a new apple on a random unoccupied cell while paused
+- `Force apple at (1,1)`: place the apple at the top-left cell when available
+- `Space`: keyboard shortcut for pause/resume when focus is not inside a form control
 
-## Files
-
-- `index.html`: layout and UI structure
-- `styles.css`: visual design and animations
-- `app.js`: snake simulation, tour construction, and SVG rendering
+The default board is `9 x 5`.
